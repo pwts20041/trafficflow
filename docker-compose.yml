@@ -1,0 +1,127 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: trafficflow
+      POSTGRES_PASSWORD: trafficflow
+      POSTGRES_DB: trafficflow
+    ports:
+      - "15432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trafficflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  ai-service:
+    build: ./ai-service
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://trafficflow:trafficflow@postgres:5432/trafficflow
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: trafficflow-videos
+      MODEL_PRESET: auto
+      YOLO_DEVICE: auto
+      ALLOW_SIMULATION_COUNTS: "false"
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-}
+      SAMPLE_FPS: "2.0"
+      CONFIDENCE_THRESHOLD: "0.35"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    volumes:
+      - ./ai-service:/app
+      - ai_models:/root/.cache
+
+  worker:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.worker
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://trafficflow:trafficflow@postgres:5432/trafficflow
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_PROCESS_TIMEOUT_MS: "600000"
+      ALLOW_SIMULATION_COUNTS: "false"
+      NODE_ENV: production
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-}
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: trafficflow-videos
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-to-a-long-random-string-for-production}
+    depends_on:
+      - redis
+      - postgres
+      - ai-service
+    command: ["npx", "tsx", "src/worker/index.ts"]
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://trafficflow:trafficflow@postgres:5432/trafficflow
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_PROCESS_TIMEOUT_MS: "600000"
+      ALLOW_SIMULATION_COUNTS: "false"
+      NODE_ENV: production
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-}
+      SEED_DEMO: "false"
+      ENABLE_DEMO_FEATURES: "false"
+      NEXT_PUBLIC_ENABLE_DEMO_FEATURES: "false"
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-to-a-long-random-string-for-production}
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: trafficflow-videos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      ai-service:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  minio_data:
+  ai_models:

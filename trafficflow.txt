@@ -1,0 +1,12 @@
+Role	Email	Password
+Owner (can delete)
+owner@demo-traffic.ca
+demo1234
+
+Engineer
+engineer@demo-traffic.ca
+demo1234
+
+Analyst
+analyst@demo-traffic.ca
+demo1234

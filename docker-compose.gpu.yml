@@ -1,0 +1,19 @@
+# Use with NVIDIA GPU on the host:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build ai-service
+#
+# Requires: NVIDIA driver + https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
+
+services:
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile.gpu
+    environment:
+      YOLO_DEVICE: auto
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

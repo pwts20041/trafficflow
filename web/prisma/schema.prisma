@@ -1,0 +1,584 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  ENGINEER
+  ANALYST
+  REVIEWER
+  CLIENT_VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum DevelopmentType {
+  RESIDENTIAL
+  OFFICE
+  RETAIL
+  INDUSTRIAL
+  MIXED_USE
+}
+
+enum ReportType {
+  TRAFFIC_IMPACT_STUDY
+  TRANSPORTATION_IMPACT_ASSESSMENT
+  TRANSPORTATION_MOBILITY_PLAN
+  PARKING_STUDY
+  TRAFFIC_AND_PARKING_STUDY
+  TRANSPORTATION_ADDENDUM
+  MUNICIPAL_COMMENT_RESPONSE
+}
+
+enum IntersectionType {
+  SIGNALIZED
+  UNSIGNALIZED
+  ROUNDABOUT
+  T_INTERSECTION
+  FOUR_LEG
+}
+
+enum VideoStatus {
+  UPLOADING
+  UPLOADED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum VideoSourceType {
+  UPLOAD
+  VENDOR
+  MOBILE
+  CCTV
+}
+
+enum ProcessingJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ReviewStatus {
+  PENDING
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  LOCKED
+}
+
+enum ExportFormat {
+  EXCEL
+  PDF
+  PNG
+  SVG
+  WORD
+  JSON
+}
+
+enum ExportType {
+  TMC_EXCEL
+  TMC_EXCEL_COMBINED
+  COUNT_SUMMARY_PDF
+  QA_REPORT
+  MOVEMENT_DIAGRAM
+  TRAFFIC_STUDY_DRAFT
+  APPENDIX_PACKAGE
+  COMMENT_RESPONSE
+  SYNCHRO
+  SIDRA
+  HCS
+}
+
+enum VehicleClass {
+  PASSENGER_CAR
+  SUV_PICKUP
+  VAN
+  SINGLE_UNIT_TRUCK
+  TRACTOR_TRAILER
+  BUS
+  MOTORCYCLE
+  BICYCLE
+  PEDESTRIAN
+  EMERGENCY
+  UNKNOWN
+}
+
+enum MovementType {
+  NB_LEFT
+  NB_THROUGH
+  NB_RIGHT
+  SB_LEFT
+  SB_THROUGH
+  SB_RIGHT
+  EB_LEFT
+  EB_THROUGH
+  EB_RIGHT
+  WB_LEFT
+  WB_THROUGH
+  WB_RIGHT
+  U_TURN
+  PED_CROSSING
+  BIKE_CROSSING
+}
+
+enum QaFlagType {
+  HEAVY_RAIN
+  SNOW
+  FOG
+  NIGHT_VIDEO
+  CAMERA_SHAKE
+  LENS_OBSTRUCTION
+  GLARE
+  OCCLUSION
+  CONGESTION
+  PEDESTRIAN_CROWDING
+  CONSTRUCTION_VEHICLES
+  LANE_CLOSURE
+  UNCLEAR_LANE_MARKING
+  LOW_FRAME_RATE
+  POOR_CAMERA_ANGLE
+  PARTIAL_VISIBILITY
+}
+
+enum ReportStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  LOCKED
+}
+
+enum CommentStatus {
+  OPEN
+  DRAFT_RESPONSE
+  RESPONDED
+  CLOSED
+}
+
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  billingEmail    String?
+  plan            String   @default("internal")
+  monthlyFee      Float    @default(0)
+  videoHourLimit  Float?
+  /** AI counting quality: auto | fast | balanced | accurate | best */
+  aiModelPreset   String   @default("auto")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  users           User[]
+  projects        Project[]
+  invites         UserInvite[]
+}
+
+model UserInvite {
+  id             String       @id @default(cuid())
+  email          String
+  role           UserRole     @default(ANALYST)
+  token          String       @unique
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedById    String?
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, email])
+}
+
+model User {
+  id             String       @id @default(cuid())
+  email          String       @unique
+  passwordHash   String
+  name           String
+  role           UserRole     @default(ANALYST)
+  status         UserStatus   @default(ACTIVE)
+  suspendedAt    DateTime?
+  termsAcceptedAt DateTime?
+  sessionVersion  Int          @default(0)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  passwordResetTokens PasswordResetToken[]
+  assignedProjects Project[]  @relation("AssignedEngineer")
+  analystProjects  Project[]  @relation("AssignedAnalyst")
+  auditLogs        AuditLog[]
+  manualCorrections ManualCorrection[]
+  exports          Export[]
+  reports          Report[]
+  reviewedCounts   MovementCount[] @relation("ReviewedBy")
+  approvedCounts   MovementCount[] @relation("ApprovedBy")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Municipality {
+  id                    String   @id @default(cuid())
+  name                  String
+  region                String
+  province              String   @default("Ontario")
+  reportTypes           String[]
+  requiredStudyPeriods  Json?
+  countAgeRules         Json?
+  requiredModes         String[]
+  reportSections        Json?
+  parkingRequirements   Json?
+  activeTransportReqs   Json?
+  transitRequirements   Json?
+  horizonYearAssumptions Json?
+  growthRateAssumptions Json?
+  submissionChecklist   Json?
+  disclaimer            String   @default("Based on configured municipal Terms of Reference. Engineer must verify before submission.")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  projects              Project[]
+}
+
+model Project {
+  id               String          @id @default(cuid())
+  name             String
+  clientName       String
+  siteAddress      String
+  municipalityId   String
+  municipality     Municipality    @relation(fields: [municipalityId], references: [id])
+  organizationId   String
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  region           String
+  developmentType  DevelopmentType
+  residentialUnits Int?
+  commercialGfa    Float?
+  industrialGfa    Float?
+  officeGfa        Float?
+  reportType       ReportType
+  countDates       DateTime[]
+  assignedEngineerId String?
+  assignedEngineer User?           @relation("AssignedEngineer", fields: [assignedEngineerId], references: [id])
+  assignedAnalystId  String?
+  assignedAnalyst  User?           @relation("AssignedAnalyst", fields: [assignedAnalystId], references: [id])
+  reviewStatus     ReviewStatus    @default(PENDING)
+  lockedAt         DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  intersections    Intersection[]
+  videos           Video[]
+  reports          Report[]
+  municipalComments MunicipalComment[]
+  exports          Export[]
+  auditLogs        AuditLog[]
+}
+
+model Intersection {
+  id              String           @id @default(cuid())
+  projectId       String
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name            String
+  intersectionType IntersectionType @default(FOUR_LEG)
+  latitude        Float?
+  longitude       Float?
+  configuration   Json?
+  entryZones      Json?
+  exitZones       Json?
+  laneConfig      Json?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  videos          Video[]
+  movementCounts  MovementCount[]
+  countIntervals  CountInterval[]
+}
+
+model Video {
+  id                String      @id @default(cuid())
+  projectId         String
+  project           Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  intersectionId    String
+  intersection      Intersection @relation(fields: [intersectionId], references: [id], onDelete: Cascade)
+  originalKey       String
+  reviewKey         String?
+  filename          String
+  mimeType          String
+  fileSize          BigInt
+  durationSeconds   Float?
+  cameraDirection   String?
+  recordingStart    DateTime
+  recordingEnd      DateTime
+  countDate         DateTime
+  weather           String?
+  roadCondition     String?
+  schoolZoneNearby  Boolean     @default(false)
+  constructionNearby Boolean    @default(false)
+  gpsLat            Float?
+  gpsLng            Float?
+  /** Field setup photo (tripod/site) stored in object storage. */
+  setupPhotoKey     String?
+  setupAttestedAt   DateTime?
+  setupGpsLat       Float?
+  setupGpsLng       Float?
+  /** SHA-256 of uploaded media — detects duplicate/reused files. */
+  fileContentHash   String?
+  /** Creation time from embedded file metadata when available. */
+  mediaCreatedAt    DateTime?
+  /** Integrity flags e.g. date mismatch, duplicate file — see integrity-warnings.ts */
+  integrityWarnings Json?
+  frameRate         Float?
+  /** Seconds into the media file where recordingStart begins (full-day vendor files often start at midnight). */
+  mediaStartOffsetSeconds Float @default(0)
+  /** AM_PEAK, PM_PEAK, SATURDAY_PEAK, FULL_DAY, OFF_PEAK, CUSTOM */
+  studyPeriodType   String?
+  /** Groups files uploaded together from a count vendor package. */
+  uploadBatchId     String?
+  vendorName        String?
+  /** UPLOAD, VENDOR, MOBILE, CCTV */
+  sourceType        VideoSourceType @default(UPLOAD)
+  /** True when counts were generated by simulation fallback (AI service unavailable). */
+  countsFromSimulation Boolean     @default(false)
+  status            VideoStatus @default(UPLOADING)
+  aiConfidence      Float?
+  reviewStatus      ReviewStatus @default(PENDING)
+  engineerApproved  Boolean     @default(false)
+  approvedAt        DateTime?
+  approvedById      String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  segments          VideoSegment[]
+  tracks            ObjectTrack[]
+  detections        Detection[]
+  movementCounts    MovementCount[]
+  countIntervals    CountInterval[]
+  qaFlags           QaFlag[]
+  processingJobs    ProcessingJob[]
+  exports           Export[]
+}
+
+model VideoSegment {
+  id          String   @id @default(cuid())
+  videoId     String
+  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  startTime   Float
+  endTime     Float
+  frameKey    String?
+  confidence  Float?
+  needsReview Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model ProcessingJob {
+  id          String              @id @default(cuid())
+  videoId     String
+  video       Video               @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  jobType     String
+  status      ProcessingJobStatus @default(QUEUED)
+  progress    Float               @default(0)
+  error       String?
+  result      Json?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime            @default(now())
+}
+
+model ObjectTrack {
+  id           String       @id @default(cuid())
+  videoId      String
+  video        Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  trackId      Int
+  vehicleClass VehicleClass
+  entryZone    String?
+  exitZone     String?
+  movement     MovementType?
+  startFrame   Int
+  endFrame     Int
+  confidence   Float
+  createdAt    DateTime     @default(now())
+  detections   Detection[]
+}
+
+model Detection {
+  id           String       @id @default(cuid())
+  videoId      String
+  video        Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  trackId      String?
+  track        ObjectTrack? @relation(fields: [trackId], references: [id], onDelete: SetNull)
+  frameNumber  Int
+  timestamp    Float
+  vehicleClass VehicleClass
+  bboxX        Float
+  bboxY        Float
+  bboxW        Float
+  bboxH        Float
+  confidence   Float
+  createdAt    DateTime     @default(now())
+}
+
+model CountInterval {
+  id             String   @id @default(cuid())
+  videoId        String
+  video          Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  intersectionId String
+  intersection   Intersection @relation(fields: [intersectionId], references: [id], onDelete: Cascade)
+  intervalMinutes Int     @default(15)
+  startTime      DateTime
+  endTime        DateTime
+  isPeakHour     Boolean  @default(false)
+  peakType       String?
+  confidence     Float?
+  createdAt      DateTime @default(now())
+  movementCounts MovementCount[]
+}
+
+model MovementCount {
+  id              String        @id @default(cuid())
+  videoId         String
+  video           Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  intersectionId  String
+  intersection    Intersection  @relation(fields: [intersectionId], references: [id], onDelete: Cascade)
+  countIntervalId String?
+  countInterval   CountInterval? @relation(fields: [countIntervalId], references: [id], onDelete: SetNull)
+  movement        MovementType
+  vehicleClass    VehicleClass?
+  aiCount         Int           @default(0)
+  finalCount      Int           @default(0)
+  confidence      Float?
+  reviewStatus    ReviewStatus  @default(PENDING)
+  reviewedById    String?
+  reviewedBy      User?         @relation("ReviewedBy", fields: [reviewedById], references: [id])
+  approvedById    String?
+  approvedBy      User?         @relation("ApprovedBy", fields: [approvedById], references: [id])
+  approvedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  corrections     ManualCorrection[]
+}
+
+model QaFlag {
+  id          String     @id @default(cuid())
+  videoId     String
+  video       Video      @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  flagType    QaFlagType
+  startTime   Float?
+  endTime     Float?
+  movement    MovementType?
+  vehicleClass VehicleClass?
+  confidence  Float?
+  reason      String
+  action      String?
+  resolved    Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+}
+
+model ManualCorrection {
+  id              String        @id @default(cuid())
+  movementCountId String
+  movementCount   MovementCount @relation(fields: [movementCountId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  previousCount   Int
+  newCount        Int
+  reason          String
+  createdAt       DateTime      @default(now())
+}
+
+model Export {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  videoId     String?
+  video       Video?       @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  exportType  ExportType
+  format      ExportFormat
+  storageKey  String
+  filename    String
+  metadata    Json?
+  createdAt   DateTime     @default(now())
+}
+
+model Report {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  title       String
+  reportType  ReportType
+  status      ReportStatus @default(DRAFT)
+  storageKey  String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  sections    ReportSection[]
+}
+
+model ReportSection {
+  id          String   @id @default(cuid())
+  reportId    String
+  report      Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  sectionKey  String
+  title       String
+  content     String   @db.Text
+  orderIndex  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MunicipalComment {
+  id              String        @id @default(cuid())
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  commentText     String        @db.Text
+  sourceDocument  String?
+  status          CommentStatus @default(OPEN)
+  draftResponse   String?       @db.Text
+  finalResponse   String?       @db.Text
+  dataChecklist   Json?
+  missingInfo     Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String?
+  details     Json?
+  createdAt   DateTime @default(now())
+}
+
+model AccuracyBenchmark {
+  id              String   @id @default(cuid())
+  videoId         String
+  movement        MovementType
+  vehicleClass    VehicleClass?
+  intervalStart   DateTime
+  aiCount         Int
+  humanCount      Int
+  accuracy        Float
+  weather         String?
+  cameraAngle     String?
+  intersectionType String?
+  createdAt       DateTime @default(now())
+}
